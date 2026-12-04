@@ -1,6 +1,7 @@
 //! The window: shared state, the sidebar, and the frame loop. Each page is its own module.
 // `pub(crate)` for the batch case of the engine's local fixture pipeline.
 pub(crate) mod batch;
+mod browser_extension;
 mod dev;
 mod download;
 mod extension_panel;
@@ -110,8 +111,10 @@ pub struct App {
     refresh_used: bool,
     /// Dev mode's experimental Chrome/Edge extension connection (`extension_panel`).
     extension: session::chrome::bridge::Bridge,
-    /// The browsers the extension's host is registered with; read when the panel first shows.
-    extension_registered: Option<Vec<session::chrome::registry::Browser>>,
+    /// Whether this copy is connected to the browsers for the extension (`browser_extension`);
+    /// read when Settings first shows it.
+    browser_setup: Option<bool>,
+    browser_setup_error: Option<String>,
     /// A refresh asked of the extension, with the sign-in error to show if none arrives.
     extension_refresh: Option<Option<String>>,
     export_browser: ExportBrowser,
@@ -201,7 +204,8 @@ impl App {
             auto_refresh: true,
             refresh_used: false,
             extension: Default::default(),
-            extension_registered: None,
+            browser_setup: None,
+            browser_setup_error: None,
             extension_refresh: None,
             export_browser: ExportBrowser::ChromeOrEdge,
             export_step: ExportStep::Browser,

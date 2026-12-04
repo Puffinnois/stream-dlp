@@ -1,12 +1,14 @@
 //! Registers this executable as the extension's native messaging host for the current user,
-//! only when the person presses Connect, and removes the registration on Disconnect.
+//! only when the person sets the extension up, and removes the registration on request.
 //!
 //! Chrome reads `HKCU\Software\Google\Chrome\NativeMessagingHosts\<name>`; Edge reads its own
 //! key first and falls back to Chrome's. Both point at one manifest in the per-user folder
-//! (`super::folder`) that allows exactly our extension's origin. The Windows uninstaller runs
-//! `stream-dlp.exe --unregister-extension` (`unregister_copy`) to remove both; see
-//! `docs/reference/chrome-extension.md`.
-use super::{HOST_NAME, channel::CHANNEL_FILE, origin};
+//! (`super::folder`) that allows exactly our extension's origin. Firefox reads
+//! `HKCU\Software\Mozilla\NativeMessagingHosts\<name>`, which points at a second manifest
+//! that allows exactly our add-on ID. The Windows uninstaller runs
+//! `stream-dlp.exe --unregister-extension` (`unregister_copy`) to remove them all; see
+//! `docs/reference/browser-extension.md`.
+use super::{FIREFOX_ID, HOST_NAME, channel::CHANNEL_FILE, origin};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -17,18 +19,28 @@ use std::{
 pub enum Browser {
     Chrome,
     Edge,
+    Firefox,
 }
 
 impl Browser {
-    pub const ALL: [Self; 2] = [Self::Chrome, Self::Edge];
+    pub const ALL: [Self; 3] = [Self::Chrome, Self::Edge, Self::Firefox];
 
     /// The key under `HKEY_CURRENT_USER` whose default value names the manifest.
     pub fn key(self) -> String {
         let vendor = match self {
             Self::Chrome => r"Google\Chrome",
             Self::Edge => r"Microsoft\Edge",
+            Self::Firefox => "Mozilla",
         };
         format!(r"Software\{vendor}\NativeMessagingHosts\{HOST_NAME}")
+    }
+
+    /// The manifest this browser's key names.
+    pub fn manifest_path(self, folder: &Path) -> PathBuf {
+        match self {
+            Self::Chrome | Self::Edge => manifest_path(folder),
+            Self::Firefox => firefox_manifest_path(folder),
+        }
     }
 }
 
@@ -44,52 +56,87 @@ pub fn manifest_path(folder: &Path) -> PathBuf {
     folder.join(format!("{HOST_NAME}.json"))
 }
 
+/// Firefox's manifest: the same host, allowed by add-on ID instead of origin.
+pub fn firefox_manifest_path(folder: &Path) -> PathBuf {
+    folder.join(FIREFOX_MANIFEST)
+}
+
+/// The file name Firefox passes to the host as its first argument (`host::invoked`).
+pub const FIREFOX_MANIFEST: &str = "com.stream_dlp.youtube_session.firefox.json";
+
+const DESCRIPTION: &str = "stream-dlp browser extension";
+
 /// The host manifest: this executable, standard I/O, and only our extension's origin.
 pub fn manifest(exe: &Path) -> serde_json::Value {
     serde_json::json!({
         "name": HOST_NAME,
-        "description": "stream-dlp YouTube session import (experimental)",
+        "description": DESCRIPTION,
         "path": exe,
         "type": "stdio",
         "allowed_origins": [origin()],
     })
 }
 
-/// Writes the manifest and points both browsers' keys at it.
+/// Firefox's host manifest: this executable, standard I/O, and only our add-on.
+pub fn firefox_manifest(exe: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "name": HOST_NAME,
+        "description": DESCRIPTION,
+        "path": exe,
+        "type": "stdio",
+        "allowed_extensions": [FIREFOX_ID],
+    })
+}
+
+fn write_manifest(path: &Path, manifest: &serde_json::Value) -> Result<(), String> {
+    let text =
+        serde_json::to_vec_pretty(manifest).map_err(|_| "Could not prepare the registration.")?;
+    let staged = path.with_extension("json.tmp");
+    std::fs::write(&staged, text)
+        .and_then(|_| std::fs::rename(&staged, path))
+        .map_err(|_| "Could not write the browser registration file.".to_owned())
+}
+
+/// Writes the manifests and points every browser's key at its one.
 pub fn register(registry: &mut dyn Registry, folder: &Path, exe: &Path) -> Result<(), String> {
     if !exe.is_absolute() {
         return Err("The app's location is unknown, so it cannot be registered.".into());
     }
-    let path = manifest_path(folder);
-    let text = serde_json::to_vec_pretty(&manifest(exe))
-        .map_err(|_| "Could not prepare the registration.")?;
-    let staged = path.with_extension("json.tmp");
     std::fs::create_dir_all(folder)
-        .and_then(|_| std::fs::write(&staged, text))
-        .and_then(|_| std::fs::rename(&staged, &path))
         .map_err(|_| "Could not write the browser registration file.".to_owned())?;
-    let value = path.to_string_lossy();
+    let written = write_manifest(&manifest_path(folder), &manifest(exe))
+        .and_then(|_| write_manifest(&firefox_manifest_path(folder), &firefox_manifest(exe)));
+    if let Err(error) = written {
+        let _ = unregister(registry, folder);
+        return Err(error);
+    }
     for browser in Browser::ALL {
-        if registry.write(&browser.key(), &value).is_err() {
+        let value = browser.manifest_path(folder);
+        if registry
+            .write(&browser.key(), &value.to_string_lossy())
+            .is_err()
+        {
             let _ = unregister(registry, folder);
-            return Err("Could not register stream-dlp with Chrome and Edge.".into());
+            return Err("Could not connect stream-dlp to your browsers.".into());
         }
     }
     Ok(())
 }
 
-/// Removes both keys and the manifest. Safe to repeat.
+/// Removes every key and both manifests. Safe to repeat.
 pub fn unregister(registry: &mut dyn Registry, folder: &Path) -> Result<(), String> {
     let mut failed = false;
     for browser in Browser::ALL {
         failed |= registry.delete(&browser.key()).is_err();
     }
-    match std::fs::remove_file(manifest_path(folder)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => failed = true,
-        _ => {}
+    for path in [manifest_path(folder), firefox_manifest_path(folder)] {
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => failed = true,
+            _ => {}
+        }
     }
     if failed {
-        Err("Could not remove the browser registration completely. Try Disconnect again.".into())
+        Err("Could not remove the browser connection completely. Try again.".into())
     } else {
         Ok(())
     }
@@ -142,21 +189,28 @@ fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// The browsers whose key points at our manifest, while that manifest exists.
+/// The browsers whose key points at their manifest, while that manifest exists.
 pub fn registered(registry: &dyn Registry, folder: &Path) -> Vec<Browser> {
-    let path = manifest_path(folder);
-    if !path.is_file() {
-        return Vec::new();
-    }
-    let value = path.to_string_lossy();
     Browser::ALL
         .into_iter()
         .filter(|browser| {
-            registry
-                .read(&browser.key())
-                .is_ok_and(|v| v.as_deref() == Some(&*value))
+            let path = browser.manifest_path(folder);
+            path.is_file()
+                && registry
+                    .read(&browser.key())
+                    .is_ok_and(|v| v.as_deref() == Some(&*path.to_string_lossy()))
         })
         .collect()
+}
+
+/// Whether the registration is complete and names `exe`: nothing to set up again.
+pub fn registered_for(registry: &dyn Registry, folder: &Path, exe: &Path) -> bool {
+    let named = std::fs::read(manifest_path(folder))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|manifest| manifest["path"].as_str().map(PathBuf::from));
+    named.is_some_and(|named| same_path(&named, exe))
+        && registered(registry, folder).len() == Browser::ALL.len()
 }
 
 /// The real `HKEY_CURRENT_USER`. Only on Windows; elsewhere every call fails.
@@ -345,7 +399,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn registration_writes_both_keys_and_a_manifest_for_our_extension_only() {
+    fn registration_writes_every_key_and_manifests_for_our_extension_only() {
         let folder = tempfile::tempdir().unwrap();
         let mut registry = FakeRegistry::default();
         register(&mut registry, folder.path(), &exe()).unwrap();
@@ -355,11 +409,34 @@ pub(crate) mod tests {
             [
                 r"Software\Google\Chrome\NativeMessagingHosts\com.stream_dlp.youtube_session",
                 r"Software\Microsoft\Edge\NativeMessagingHosts\com.stream_dlp.youtube_session",
+                r"Software\Mozilla\NativeMessagingHosts\com.stream_dlp.youtube_session",
             ]
         );
-        for value in registry.values.values() {
-            assert_eq!(value, &manifest_file.to_string_lossy());
+        let firefox_file = firefox_manifest_path(folder.path());
+        for (key, value) in &registry.values {
+            let expected = if key.contains("Mozilla") {
+                &firefox_file
+            } else {
+                &manifest_file
+            };
+            assert_eq!(value, &expected.to_string_lossy());
         }
+        let firefox: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&firefox_file).unwrap()).unwrap();
+        assert_eq!(firefox["name"], HOST_NAME);
+        assert_eq!(firefox["type"], "stdio");
+        assert_eq!(firefox["path"], exe().to_string_lossy().as_ref());
+        assert_eq!(
+            firefox["allowed_extensions"],
+            serde_json::json!(["extension@stream-dlp"])
+        );
+        assert_eq!(firefox.as_object().unwrap().len(), 5);
+        assert!(registered_for(&registry, folder.path(), &exe()));
+        assert!(!registered_for(
+            &registry,
+            folder.path(),
+            &exe().with_file_name("other.exe")
+        ));
         let written: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&manifest_file).unwrap()).unwrap();
         assert_eq!(written["name"], HOST_NAME);
@@ -370,10 +447,7 @@ pub(crate) mod tests {
             serde_json::json!(["chrome-extension://edngekgkkjhaoohkfddejaoohfaggiac/"])
         );
         assert_eq!(written.as_object().unwrap().len(), 5);
-        assert_eq!(
-            registered(&registry, folder.path()),
-            [Browser::Chrome, Browser::Edge]
-        );
+        assert_eq!(registered(&registry, folder.path()), Browser::ALL);
     }
 
     #[test]
@@ -384,6 +458,7 @@ pub(crate) mod tests {
         unregister(&mut registry, folder.path()).unwrap();
         assert!(registry.values.is_empty());
         assert!(!manifest_path(folder.path()).exists());
+        assert!(!firefox_manifest_path(folder.path()).exists());
         assert!(registered(&registry, folder.path()).is_empty());
         unregister(&mut registry, folder.path()).unwrap();
     }
@@ -449,10 +524,7 @@ pub(crate) mod tests {
             Ok(Cleanup::KeptOther)
         );
         assert!(folder.path().join(CHANNEL_FILE).is_file());
-        assert_eq!(
-            registered(&registry, folder.path()),
-            [Browser::Chrome, Browser::Edge]
-        );
+        assert_eq!(registered(&registry, folder.path()), Browser::ALL);
     }
 
     #[test]
@@ -479,8 +551,12 @@ pub(crate) mod tests {
         registry
             .values
             .insert(Browser::Edge.key(), r"C:\elsewhere\host.json".into());
-        assert_eq!(registered(&registry, folder.path()), [Browser::Chrome]);
+        assert_eq!(
+            registered(&registry, folder.path()),
+            [Browser::Chrome, Browser::Firefox]
+        );
+        assert!(!registered_for(&registry, folder.path(), &exe()));
         std::fs::remove_file(manifest_path(folder.path())).unwrap();
-        assert!(registered(&registry, folder.path()).is_empty());
+        assert_eq!(registered(&registry, folder.path()), [Browser::Firefox]);
     }
 }

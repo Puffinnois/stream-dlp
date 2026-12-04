@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
+mod browser;
 mod dev;
 mod engine;
 mod feedback;
@@ -17,7 +18,7 @@ mod usage;
 use eframe::egui;
 
 fn main() -> eframe::Result {
-    // Started by Chrome or Edge for the companion extension: no window, no files, no log.
+    // Started by a browser for the extension: no window and no log.
     let args: Vec<_> = std::env::args_os().collect();
     if session::chrome::host::invoked(&args) {
         std::process::exit(session::chrome::host::run(&args));

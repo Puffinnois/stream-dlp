@@ -1,19 +1,23 @@
-//! Host mode: the browser starts this executable with the extension's origin as the first
-//! argument (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows) and talks to it
-//! over standard input and output. The host opens no window and writes no file or log: it
-//! checks the caller, connects to the running app (`channel`), and relays well-formed messages
-//! both ways until either side closes. Chrome passes no other arguments, so the origin itself
-//! selects host mode (`invoked`).
+//! Host mode: the browser starts this executable and talks to it over standard input and
+//! output. Chrome and Edge pass the extension's origin as the first argument
+//! (`chrome-extension://<id>/`, plus `--parent-window=<n>` on Windows); Firefox passes the path
+//! of the host manifest and the add-on's ID. Browsers pass no other arguments, so these select
+//! host mode (`invoked`). The host opens no window and writes no log. It checks the caller,
+//! then the extension's first message decides what it does: a download request is served here
+//! (`crate::browser`); the session import's `hello` is relayed to the running app (`channel`)
+//! until either side closes.
 use super::{
-    channel,
+    FIREFOX_ID, channel,
     framing::{self, FrameError},
     messages::{FromExtension, State, ToExtension},
     origin,
+    registry::FIREFOX_MANIFEST,
 };
 use std::{
     ffi::OsString,
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
+    path::Path,
     sync::{Arc, Mutex, mpsc},
 };
 
@@ -21,35 +25,74 @@ use std::{
 const REFUSED: i32 = 2;
 const PROTOCOL_ERROR: i32 = 1;
 
-/// Whether a browser started this executable as a native messaging host.
-pub fn invoked(args: &[OsString]) -> bool {
-    args.get(1)
-        .and_then(|arg| arg.to_str())
-        .is_some_and(|arg| arg.starts_with("chrome-extension://"))
+/// Which browser family started the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// Chrome or Edge.
+    Chromium,
+    Firefox,
 }
 
-/// Whether the caller is exactly our extension, with only the arguments Chrome documents.
-pub fn caller_allowed(args: &[OsString]) -> bool {
+/// Firefox's arguments: the manifest's path, then the add-on ID. Exactly ours, nothing else.
+fn firefox(args: &[OsString]) -> bool {
+    args.len() == 3
+        && args[2] == FIREFOX_ID
+        && Path::new(&args[1])
+            .file_name()
+            .is_some_and(|name| name == FIREFOX_MANIFEST)
+}
+
+/// Whether a browser started this executable as a native messaging host.
+pub fn invoked(args: &[OsString]) -> bool {
+    firefox(args)
+        || args
+            .get(1)
+            .and_then(|arg| arg.to_str())
+            .is_some_and(|arg| arg.starts_with("chrome-extension://"))
+}
+
+/// The caller, when it is exactly our extension with only the arguments the browsers document.
+pub fn caller(args: &[OsString]) -> Option<Caller> {
+    if firefox(args) {
+        return Some(Caller::Firefox);
+    }
     let mut rest = args.iter().skip(1).map(|arg| arg.to_str());
     if rest.next() != Some(Some(origin().as_str())) {
-        return false;
+        return None;
     }
     rest.all(|arg| {
         arg.and_then(|arg| arg.strip_prefix("--parent-window="))
             .is_some_and(|handle| !handle.is_empty() && handle.bytes().all(|b| b.is_ascii_digit()))
     })
+    .then_some(Caller::Chromium)
 }
 
 /// Runs host mode and returns the process's exit code.
 pub fn run(args: &[OsString]) -> i32 {
-    if !caller_allowed(args) {
+    let Some(caller) = caller(args) else {
         return REFUSED;
+    };
+    let mut input = io::stdin();
+    let first = match framing::read_frame(&mut input) {
+        Ok(first) => first,
+        Err(FrameError::Closed) => return 0,
+        Err(_) => return PROTOCOL_ERROR,
+    };
+    if let Ok(request) = serde_json::from_slice(&first) {
+        return crate::browser::serve(request, input, io::stdout());
+    }
+    // The session import: Chrome and Edge only, and only its own messages.
+    if caller != Caller::Chromium || serde_json::from_slice::<FromExtension>(&first).is_err() {
+        return PROTOCOL_ERROR;
     }
     let app = match super::folder() {
         Some(folder) => channel::connect(&folder),
         None => Err(io::ErrorKind::NotFound.into()),
     };
-    relay(io::stdin(), io::stdout(), app)
+    // The relay reads the first message again, ahead of the rest of the input.
+    let mut replay = (first.len() as u32).to_ne_bytes().to_vec();
+    replay.extend_from_slice(&first);
+    relay(io::Cursor::new(replay).chain(input), io::stdout(), app)
 }
 
 type Shared<W> = Arc<Mutex<W>>;
@@ -154,9 +197,13 @@ mod tests {
     fn only_our_exact_origin_starts_the_host() {
         let ours = origin();
         assert!(invoked(&args(&[&ours])));
-        assert!(caller_allowed(&args(&[&ours])));
-        assert!(caller_allowed(&args(&[&ours, "--parent-window=0"])));
-        assert!(caller_allowed(&args(&[&ours, "--parent-window=1234"])));
+        for allowed in [
+            vec![ours.as_str()],
+            vec![&ours, "--parent-window=0"],
+            vec![&ours, "--parent-window=1234"],
+        ] {
+            assert_eq!(caller(&args(&allowed)), Some(Caller::Chromium));
+        }
         for refused in [
             vec!["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"],
             vec!["chrome-extension://edngekgkkjhaoohkfddejaoohfaggiac"],
@@ -167,11 +214,32 @@ mod tests {
             vec![&ours, "--dev-mode"],
             vec!["--parent-window=0", &ours],
         ] {
-            assert!(!caller_allowed(&args(&refused)), "{refused:?}");
+            assert_eq!(caller(&args(&refused)), None, "{refused:?}");
         }
         assert!(!invoked(&args(&[])));
         assert!(!invoked(&args(&["--dev-mode"])));
         assert!(!invoked(&args(&["--check-tools"])));
+    }
+
+    #[test]
+    fn firefox_starts_the_host_only_with_our_manifest_and_add_on() {
+        let manifest = r"C:\Users\someone\AppData\Local\stream-dlp\native-host\com.stream_dlp.youtube_session.firefox.json";
+        let ours = args(&[manifest, "extension@stream-dlp"]);
+        assert!(invoked(&ours));
+        assert_eq!(caller(&ours), Some(Caller::Firefox));
+        for refused in [
+            vec![manifest],
+            vec![manifest, "other@example"],
+            vec![manifest, "extension@stream-dlp", "--dev-mode"],
+            vec![r"C:\elsewhere\other.json", "extension@stream-dlp"],
+            vec![
+                r"C:\x\com.stream_dlp.youtube_session.json",
+                "extension@stream-dlp",
+            ],
+        ] {
+            assert!(!invoked(&args(&refused)), "{refused:?}");
+            assert_eq!(caller(&args(&refused)), None, "{refused:?}");
+        }
     }
 
     /// A reader fed chunk by chunk from another thread; ends when the sender is dropped.
@@ -427,10 +495,12 @@ mod tests {
             let folder = tempfile::tempdir().unwrap();
             let (app, events) = listener(folder.path());
             let mut host = Hosted::start(&origin(), folder.path(), through_cmd);
+            // The host connects to the app once the first message shows it is the session
+            // import's, then relays that message.
+            host.send(r#"{"type":"hello","protocol":1}"#);
             let Event::Connected(id) = next(&events) else {
                 panic!("not connected")
             };
-            host.send(r#"{"type":"hello","protocol":1}"#);
             assert!(matches!(
                 next(&events),
                 Event::Message(_, FromExtension::Hello { protocol: 1 })

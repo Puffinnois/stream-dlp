@@ -4,19 +4,52 @@
   <meta charset="utf-8">
   <title>stream-dlp</title>
   <style>
-    body { font: 13px system-ui, sans-serif; width: 300px; margin: 12px; color: #1d1d1f; }
-    h1 { font-size: 14px; margin: 0 0 4px; }
-    .note { color: #6e6e73; font-size: 12px; margin: 0 0 10px; }
-    #status { margin: 10px 0; min-height: 2.6em; }
-    button { font: inherit; padding: 6px 12px; margin-right: 6px; }
+    body { font: 14px system-ui, sans-serif; width: 320px; margin: 14px; color: #1d1d1f; background: #fff; }
+    h1 { font-size: 13px; margin: 0 0 10px; color: #6e6e73; font-weight: 600; }
+    section { display: none; }
+    section.on { display: block; }
+    .title { font-weight: 600; margin: 0 0 2px; overflow-wrap: anywhere; }
+    .note { color: #6e6e73; font-size: 12px; margin: 2px 0 10px; overflow-wrap: anywhere; }
+    label { display: block; font-size: 12px; color: #6e6e73; margin: 8px 0 3px; }
+    select { font: inherit; width: 100%; padding: 6px; }
+    button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #c7c7cc; background: #fff; cursor: pointer; margin: 10px 6px 0 0; }
+    button.main { width: 100%; margin-right: 0; padding: 11px; font-weight: 600; font-size: 15px; color: #fff; background: #2563eb; border-color: #2563eb; }
+    progress { width: 100%; height: 14px; margin-top: 6px; }
+    .good { color: #15803d; font-weight: 600; margin: 0 0 4px; }
+    .bad { margin: 0 0 4px; }
   </style>
 </head>
 <body>
-  <h1>stream-dlp YouTube session</h1>
-  <p class="note">Experimental. Sends only your YouTube cookies from this profile to the stream-dlp app on this computer, when you press Connect.</p>
-  <div id="status">…</div>
-  <button id="connect">Connect</button>
-  <button id="disconnect">Disconnect</button>
+  <h1>stream-dlp</h1>
+  <section id="looking">
+    <p class="title">Looking for the video on this page…</p>
+    <progress></progress>
+    <button id="stop-looking">Cancel</button>
+  </section>
+  <section id="ready">
+    <p class="title" id="title"></p>
+    <p class="note" id="about"></p>
+    <div id="video-row"><label for="video">Which video?</label><select id="video"></select></div>
+    <label for="quality">Quality</label><select id="quality"></select>
+    <button class="main" id="download">Download</button>
+    <p class="note">The video is saved to your Downloads folder.</p>
+  </section>
+  <section id="downloading">
+    <p class="title" id="status"></p>
+    <progress id="bar" max="1" value="0"></progress>
+    <p class="note" id="detail"></p>
+    <button id="cancel">Cancel</button>
+    <p class="note">You can close this window. The download continues while your browser is open.</p>
+  </section>
+  <section id="saved">
+    <p class="good">✓ Saved to your Downloads folder</p>
+    <p class="note" id="name"></p>
+    <button id="play">Play</button><button id="show">Show in folder</button>
+  </section>
+  <section id="failed">
+    <p class="bad" id="message"></p>
+    <button id="retry">Try again</button>
+  </section>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

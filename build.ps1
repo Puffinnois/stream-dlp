@@ -25,10 +25,16 @@ try {
     New-Item -ItemType Directory -Path $docs -Force | Out-Null
     # The user documents sit directly in docs/ and ship; its subfolders are for development.
     Get-ChildItem -LiteralPath 'docs' -Filter '*.md' -File | Copy-Item -Destination $docs -Force
+    # The browser extension the app's Settings page points at; its tests and notes stay out.
+    $extension = Join-Path $portable 'extension'
+    if (Test-Path -LiteralPath $extension) { Remove-Item -LiteralPath $extension -Recurse -Force }
+    New-Item -ItemType Directory -Path $extension -Force | Out-Null
+    Get-ChildItem -LiteralPath 'extension' -File | Where-Object { $_.Name -notlike '*.test.js' -and $_.Name -ne 'README.md' } | Copy-Item -Destination $extension -Force
+    if (-not (Test-Path -LiteralPath (Join-Path $extension 'manifest.json'))) { throw 'The browser extension was not packaged.' }
     if (-not $SkipTools) { & '.\Setup tools.ps1' -Destination (Join-Path $portable 'tools') }
     # The distributable installs third-party tools directly from their official releases.
     $zip = Join-Path $releaseOutput 'stream-dlp-Windows-x64.zip'
-    Compress-Archive -Path (Join-Path $portable 'stream-dlp.exe'),(Join-Path $portable 'Setup tools.ps1'),(Join-Path $portable 'README.md'),(Join-Path $portable 'LICENSE'),(Join-Path $portable 'THIRD-PARTY.md'),$docs -DestinationPath $zip -Force
+    Compress-Archive -Path (Join-Path $portable 'stream-dlp.exe'),(Join-Path $portable 'Setup tools.ps1'),(Join-Path $portable 'README.md'),(Join-Path $portable 'LICENSE'),(Join-Path $portable 'THIRD-PARTY.md'),$docs,$extension -DestinationPath $zip -Force
     Write-Host "Portable app: $portable"
     Write-Host "App + setup zip: $zip"
     $assets = @($zip)

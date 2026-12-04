@@ -52,6 +52,8 @@ Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked
 [InstallDelete]
 ; The docs are replaced as a whole, so moved or removed ones do not stay behind.
 Type: filesandordirs; Name: "{app}\docs"
+; So is the browser extension's folder.
+Type: filesandordirs; Name: "{app}\extension"
 
 [Files]
 Source: "{#PortableDir}\stream-dlp.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -60,6 +62,7 @@ Source: "{#PortableDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PortableDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PortableDir}\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PortableDir}\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs
+Source: "{#PortableDir}\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion
 #ifndef UpdateOnly
 ; Explicit helper list avoids packaging build tools stored under tools/.
 Source: "{#PortableDir}\tools\yt-dlp.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
@@ -80,8 +83,8 @@ Filename: "{app}\stream-dlp.exe"; Description: "Open stream-dlp"; Flags: nowait 
 Filename: "{app}\stream-dlp.exe"; Flags: nowait skipifnotsilent; Check: Relaunch
 
 [UninstallRun]
-; Before the files go: the app removes its own Chrome/Edge extension registration (the same code
-; as Disconnect; a portable copy's registration is kept). No window; nothing registered and a
+; Before the files go: the app removes its own browser extension registration (the same code
+; as Disconnect in Settings; a portable copy's registration is kept). No window; nothing registered and a
 ; failure both let the uninstall continue. Updates never run this.
 Filename: "{app}\stream-dlp.exe"; Parameters: "--unregister-extension"; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterExtension"
 

@@ -7,16 +7,9 @@ use super::{
 use crate::session::chrome::{self, bridge::Update, registry};
 use eframe::egui;
 use std::{
-    path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
-
-/// The extension's folder in the source checkout this build came from. Release packages do
-/// not ship it: the extension is a Dev mode experiment.
-fn extension_folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("extension")
-}
 
 impl App {
     pub(super) fn poll_extension(&mut self) {
@@ -80,32 +73,21 @@ impl App {
                 .start(&folder, Arc::new(move || ctx.request_repaint()))
         })();
         self.session_error = result.err();
-        self.extension_registered = None;
+        self.browser_setup = None;
     }
 
+    /// Stops listening. The registration stays: the download extension uses it too, and
+    /// Settings removes it.
     fn disconnect_extension(&mut self) {
         if self.extension.stop() {
             self.remove_extension_session();
         }
-        self.session_error = chrome::folder()
-            .ok_or_else(|| "The app data folder is unknown.".to_owned())
-            .and_then(|folder| registry::unregister(&mut registry::UserRegistry, &folder))
-            .err();
-        self.extension_registered = None;
     }
 
     pub(super) fn extension_controls(&mut self, ui: &mut egui::Ui) {
         if !cfg!(windows) {
             return;
         }
-        let registered = self
-            .extension_registered
-            .get_or_insert_with(|| {
-                chrome::folder()
-                    .map(|folder| registry::registered(&registry::UserRegistry, &folder))
-                    .unwrap_or_default()
-            })
-            .clone();
         ui.label(semibold("Companion extension · experimental (Dev mode)"));
         ui.label(caption("The stream-dlp extension sends only the YouTube cookies of the browser profile it is loaded in, when you press Connect in it. It is not in a store and is not proven to work with YouTube yet. Sessions stay in memory."));
         ui.add_enabled_ui(!self.download_busy(), |ui| {
@@ -117,16 +99,10 @@ impl App {
                 } else if ui.button("Disconnect extension").clicked() {
                     self.disconnect_extension();
                 }
-                if !registered.is_empty()
-                    && !self.extension.listening()
-                    && ui.button("Remove registration").clicked()
-                {
-                    self.disconnect_extension();
-                }
             });
         });
         if self.extension.listening() {
-            let folder = extension_folder();
+            let folder = chrome::extension_folder().unwrap_or_default();
             ui.label("1. Use a separate Chrome or Edge profile for testing. Open chrome://extensions (edge://extensions in Edge), turn on Developer mode, choose Load unpacked and select:");
             ui.horizontal(|ui| {
                 ui.label(semibold(folder.display().to_string()));
@@ -134,20 +110,13 @@ impl App {
                     ui.ctx().copy_text(folder.display().to_string());
                 }
             });
-            ui.label("2. Sign in to YouTube in that profile, open the stream-dlp toolbar button and press Connect.");
+            ui.label("2. Sign in to YouTube in that profile, open the stream-dlp toolbar button open YouTube session (experimental) and press Connect.");
         }
         if self.extension.connected() {
             ui.colored_label(SUCCESS, "Extension connected");
         }
         if let Some(note) = &self.extension.note {
             ui.label(caption(note));
-        }
-        if !registered.is_empty() {
-            let names: Vec<_> = registered.iter().map(|b| format!("{b:?}")).collect();
-            ui.label(caption(format!(
-                "Registered for this Windows user with {}. Disconnect removes it; uninstalling stream-dlp does not.",
-                names.join(" and ")
-            )));
         }
         ui.separator();
     }
