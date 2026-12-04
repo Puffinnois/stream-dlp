@@ -223,19 +223,21 @@ mod tests {
 
     #[test]
     fn firefox_starts_the_host_only_with_our_manifest_and_add_on() {
-        let manifest = r"C:\Users\someone\AppData\Local\stream-dlp\native-host\com.stream_dlp.youtube_session.firefox.json";
-        let ours = args(&[manifest, "extension@stream-dlp"]);
+        // Built with this system's separator, as the browser passes it.
+        let folder = Path::new("someone").join("native-host");
+        let path = |name: &str| folder.join(name).to_string_lossy().into_owned();
+        let manifest = path(FIREFOX_MANIFEST);
+        let chrome_manifest = path("com.stream_dlp.youtube_session.json");
+        let other = path("other.json");
+        let ours = args(&[&manifest, "extension@stream-dlp"]);
         assert!(invoked(&ours));
         assert_eq!(caller(&ours), Some(Caller::Firefox));
         for refused in [
-            vec![manifest],
-            vec![manifest, "other@example"],
-            vec![manifest, "extension@stream-dlp", "--dev-mode"],
-            vec![r"C:\elsewhere\other.json", "extension@stream-dlp"],
-            vec![
-                r"C:\x\com.stream_dlp.youtube_session.json",
-                "extension@stream-dlp",
-            ],
+            vec![manifest.as_str()],
+            vec![&manifest, "other@example"],
+            vec![&manifest, "extension@stream-dlp", "--dev-mode"],
+            vec![&other, "extension@stream-dlp"],
+            vec![&chrome_manifest, "extension@stream-dlp"],
         ] {
             assert!(!invoked(&args(&refused)), "{refused:?}");
             assert_eq!(caller(&args(&refused)), None, "{refused:?}");
