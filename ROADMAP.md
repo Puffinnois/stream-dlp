@@ -1,6 +1,6 @@
 # stream-dlp feature roadmap
 
-Prepared October 21, 2026, against stream-dlp 0.3.3; reconciled with the code on November 20, 2026 (after v0.10.0: in-app playback; then fullscreen, the system-player button, macOS sound and the extension's removal on uninstall).
+Prepared October 21, 2026, against stream-dlp 0.3.3; reconciled with the code on November 20, 2026 (after v0.10.0: in-app playback; then fullscreen, the system-player button, macOS sound and the extension's removal on uninstall). B-01, the browser download extension, was added on December 4, 2026.
 
 Task checkboxes track implementation. Firefox automatic session import is now implemented experimentally; see R-01 and A-01/A-02 for its validation limits. Remaining research findings are based on source inspection and upstream documentation unless a live test is explicitly recorded.
 
@@ -457,6 +457,20 @@ Do not embed a shared stream-dlp Streamable account or secret in the executable 
 - [ ] Preserve the original, support cancellation, check disk space, and remove temporary derivatives safely. *Open (2026-11-13): conditional on direct uploads; not started.*
 
 **Direct-upload acceptance, if unblocked:** a supported account upload returns a playable URL after processing; anonymous upload is verified independently; retries, cancellation, credential removal, and temporary-file cleanup pass.
+
+## Phase 6 — Download from the browser
+
+### B-01 — Browser extension that downloads the video on the page
+
+Requested December 4, 2026: download the video being watched straight from the browser, without going into the app, for people with no computer skills. Decisions: everything happens in the extension's popup; Chrome, Edge and Firefox together; the extension's folder ships with the app. [Reference](docs/reference/browser-extension.md).
+
+- [x] The app, started by the browser in host mode, finds and saves the video itself (`src/browser.rs`): no window, the app need not be running, the Downloads folder, the same link policy and engine as a pasted link, no session.
+- [x] One extension folder for Chrome, Edge and Firefox: a popup with the title, a quality choice (best preselected), **Download**, progress, Cancel, **Play** and **Show in folder**; only `activeTab` and `nativeMessaging` at install.
+- [x] **Settings → Download from your browser**: one button registers the app with the three browsers for the current user, then numbered steps per browser; **Disconnect my browsers** and uninstalling remove it.
+- [x] The portable ZIP and the installers ship `extension/`.
+- [ ] Run the [acceptance checklist](docs/reference/browser-extension.md#acceptance-checklist) in real Chrome, Edge and Firefox. *Open (2026-12-04): unit-tested and driven by hand in host mode; never loaded in a browser.*
+- [ ] Make installing it simple. *Open (2026-12-04): Chrome and Edge need Developer mode and Load unpacked; release Firefox only loads the unsigned folder temporarily. Needs a decision on a signed Firefox add-on and on store listings.*
+- [ ] Videos that need sign-in. *Open (2026-12-04): the extension uses no session, and YouTube asked for sign-in on a public video in a live check. Needs a decision on using the browser's session for the download.*
 
 ## Release checks and maintenance
 

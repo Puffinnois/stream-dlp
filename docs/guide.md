@@ -28,6 +28,16 @@ The videos are saved one after another, never at the same time, each exactly as 
 
 While it runs, the page shows which video is downloading (**Video 2 of 4**) with its progress. **Cancel** stops that video and the ones after it; the videos already saved are kept. A video that fails does not stop the others. At the end the page lists each saved file, with **Make GIF** and **Upload on Streamable** for it, and each video that failed with its reason; **Open folder** opens the folder. When none of the videos could be saved, the page shows an error instead. With **Recent downloads** turned on, each saved video is added to the list. Only the videos in the list can be saved together: never more than 25, and never a playlist, profile or other collection.
 
+## Download from your browser (experimental)
+
+You can add a stream-dlp button to Chrome, Edge or Firefox on Windows and download the video you are watching without opening the app.
+
+Set it up once: open stream-dlp, go to **Settings**, and under **Download from your browser** press **Set up the browser button**. Then open the entry for your browser below it and follow its numbered steps; each address and the folder have a **Copy** button so you can paste them. This part takes a few minutes because the button is not in the browsers' stores yet: Chrome and Edge ask you to turn on their Developer mode and may remind you about it when they start, and Firefox removes the button every time it closes, so there the steps must be repeated.
+
+To download, open the page of the video and click the stream-dlp button next to the address bar. After a moment it shows the video's title. Press **Download**. The best quality is already chosen; pick another under **Quality** if you want a smaller file. The video is saved to your Downloads folder, and you can close the little window while it downloads. When it says **Saved**, **Play** opens the video and **Show in folder** shows where it is.
+
+If the button says a video needs you to sign in, download that video in the stream-dlp app instead (see [When YouTube asks you to verify](#when-youtube-asks-you-to-verify)). The button only sends the address of the page you are on, and only when you click it. To remove it, press **Disconnect my browsers** in Settings and remove stream-dlp on your browser's extensions page.
+
 ## X / Twitter posts (experimental)
 
 Paste a public HTTPS post link from `x.com`, `twitter.com`, or

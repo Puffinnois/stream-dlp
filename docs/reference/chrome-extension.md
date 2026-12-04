@@ -6,6 +6,19 @@ Chrome or Edge yet, and no signed-in YouTube inspection or download through it h
 proven. It is shown only in Dev mode (Ctrl+Shift+D), on Windows, and labelled experimental.
 Chrome and Edge keep the guided export for everyone else.
 
+Changed on 2026-12-04 by the download extension ([browser-extension.md](browser-extension.md)),
+which shares this folder, host and registration; where this page differs, these hold:
+
+- The extension's popup now downloads the video on the page. The session import moved to the
+  extension's options page (right-click the stream-dlp button → **Options**).
+- `cookies` and `*://*.youtube.com/*` are optional permissions, requested when **Connect** is
+  pressed on that page. Not yet tried in a browser.
+- The host is also registered with Firefox, by **Settings → Set up the browser button** as well
+  as by Dev mode's Connect. Dev mode's **Disconnect extension** only stops listening; the
+  registration is removed by **Disconnect my browsers** in Settings or by uninstalling.
+- The host reads the first message itself and relays it only when it is the session import's.
+- Release packages ship `extension/`.
+
 ## How it works
 
 ```
